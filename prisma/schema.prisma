@@ -1,0 +1,247 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+// Looking for ways to speed up your queries, or scale easily with your serverless or edge functions?
+// Try Prisma Accelerate: https://pris.ly/cli/accelerate-init
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  USER
+  ORGANIZER
+  ADMIN
+}
+
+enum MissionStatus {
+  ACTIVE
+  COMPLETED
+  EXPIRED
+}
+
+enum SubmissionStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum BattleStatus {
+  MATCHMAKING
+  SCHEDULED
+  LIVE
+  COMPLETED
+  CANCELLED
+}
+
+enum ProofType {
+  PHOTO
+  VIDEO
+  LIVESTREAM
+}
+
+model User {
+  id          String   @id @default(cuid())
+  email       String   @unique
+  username    String   @unique
+  password    String?
+  name        String?
+  image       String?
+  role        UserRole @default(USER)
+  organization String?
+  affiliation  String?
+  
+  // Stats
+  totalPoints    Int @default(0)
+  missionCount   Int @default(0)
+  battleWins     Int @default(0)
+  battleLosses   Int @default(0)
+  currentStreak  Int @default(0)
+  longestStreak  Int @default(0)
+  
+  // Social
+  followers      Follow[] @relation("UserFollowers")
+  following      Follow[] @relation("UserFollowing")
+  
+  // Relations
+  missions       Mission[]
+  submissions    Submission[]
+  battlesAsUser1 Battle[] @relation("BattleUser1")
+  battlesAsUser2 Battle[] @relation("BattleUser2")
+  battleVotes    BattleVote[]
+  userBadges     UserBadge[]
+  
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  
+  @@map("users")
+}
+
+model Mission {
+  id          String        @id @default(cuid())
+  title       String
+  description String
+  brief       String?
+  category    String
+  difficulty  String        @default("MEDIUM")
+  points      Int           @default(100)
+  deadline    DateTime?
+  status      MissionStatus @default(ACTIVE)
+  
+  // Requirements
+  proofType        ProofType
+  requiresApproval Boolean   @default(true)
+  maxSubmissions   Int?
+  
+  // Creator
+  creatorId String
+  creator   User   @relation(fields: [creatorId], references: [id])
+  
+  // Relations
+  submissions Submission[]
+  battles     Battle[]
+  
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  
+  @@map("missions")
+}
+
+model Submission {
+  id          String           @id @default(cuid())
+  status      SubmissionStatus @default(PENDING)
+  proofUrl    String
+  caption     String?
+  notes       String?
+  points      Int              @default(0)
+  
+  // Relations
+  userId    String
+  user      User    @relation(fields: [userId], references: [id])
+  missionId String
+  mission   Mission @relation(fields: [missionId], references: [id])
+  
+  // Moderation
+  reviewedBy   String?
+  reviewNotes  String?
+  reviewedAt   DateTime?
+  
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  
+  @@map("submissions")
+}
+
+model Battle {
+  id       String       @id @default(cuid())
+  status   BattleStatus @default(MATCHMAKING)
+  isRanked Boolean      @default(false)
+  
+  // Battle details
+  title       String?
+  description String?
+  startTime   DateTime?
+  endTime     DateTime?
+  winnerId    String?
+  
+  // Participants
+  user1Id String
+  user1   User   @relation("BattleUser1", fields: [user1Id], references: [id])
+  user2Id String
+  user2   User   @relation("BattleUser2", fields: [user2Id], references: [id])
+  
+  // Mission context
+  missionId String?
+  mission   Mission? @relation(fields: [missionId], references: [id])
+  
+  // Streaming
+  streamUrl    String?
+  user1Stream  String?
+  user2Stream  String?
+  viewerCount  Int     @default(0)
+  
+  // Results
+  user1Score Int @default(0)
+  user2Score Int @default(0)
+  
+  // Relations
+  votes BattleVote[]
+  
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  
+  @@map("battles")
+}
+
+model BattleVote {
+  id       String @id @default(cuid())
+  
+  userId   String
+  user     User   @relation(fields: [userId], references: [id])
+  battleId String
+  battle   Battle @relation(fields: [battleId], references: [id])
+  
+  votedFor String // user1 or user2
+  
+  createdAt DateTime @default(now())
+  
+  @@unique([userId, battleId])
+  @@map("battle_votes")
+}
+
+model Badge {
+  id          String @id @default(cuid())
+  name        String @unique
+  description String
+  imageUrl    String
+  category    String
+  rarity      String @default("COMMON")
+  
+  // Unlock criteria
+  requiresPoints    Int?
+  requiresStreak    Int?
+  requiresMissions  Int?
+  requiresBattleWins Int?
+  isSpecial         Boolean @default(false)
+  
+  // Relations
+  userBadges UserBadge[]
+  
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  
+  @@map("badges")
+}
+
+model UserBadge {
+  id String @id @default(cuid())
+  
+  userId  String
+  user    User   @relation(fields: [userId], references: [id])
+  badgeId String
+  badge   Badge  @relation(fields: [badgeId], references: [id])
+  
+  unlockedAt DateTime @default(now())
+  
+  @@unique([userId, badgeId])
+  @@map("user_badges")
+}
+
+model Follow {
+  id          String @id @default(cuid())
+  
+  followerId  String
+  follower    User   @relation("UserFollowing", fields: [followerId], references: [id])
+  followingId String
+  following   User   @relation("UserFollowers", fields: [followingId], references: [id])
+  
+  createdAt DateTime @default(now())
+  
+  @@unique([followerId, followingId])
+  @@map("follows")
+}
